@@ -2,6 +2,15 @@ import { Marked } from "marked"
 
 export function createMarkdownBase() {
   return new Marked({
+    tokenizer: {
+      // GFM strikethrough needs a double tilde, but marked's built-in `del` also accepts a single `~` as a
+      // delimiter, so `0.7~1.0 s = 0.24~0.34 ms` closes a `<del>` span after `0.24`, conceals both tildes, and
+      // reads as `0.71.0 s = 0.240.34 ms` struck through. Only a double tilde defers to the built-in
+      // algorithm; a lone `~` is not a delimiter, so the tokenizer chain keeps it as text.
+      del(src) {
+        if (src.startsWith("~~")) return false
+      },
+    },
     renderer: {
       link({ href, title, tokens }) {
         const titleAttr = title ? ` title="${title}"` : ""

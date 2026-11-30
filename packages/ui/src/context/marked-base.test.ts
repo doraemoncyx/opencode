@@ -66,6 +66,20 @@ test.each([
   expect(parseSmallMarkdown(text)).toBe(expected)
 })
 
+test("strikes text only through a double tilde", () => {
+  const parser = createMarkdownBase()
+
+  // marked's built-in `del` also accepts a single `~`, which turns a numeric range into a `<del>` span and
+  // conceals the delimiter, so `0.7~1.0 s = 0.24~0.34 ms` renders as `0.71.0 s = 0.240.34 ms` struck through.
+  expect(parser.parse("0.7~1.0 s = 0.24~0.34 ms", { async: false })).toBe("<p>0.7~1.0 s = 0.24~0.34 ms</p>\n")
+  expect(parseSmallMarkdown("0.7~1.0 s = 0.24~0.34 ms")).toBe("<p>0.7~1.0 s = 0.24~0.34 ms</p>\n")
+  expect(parser.parse("a ~b~ c", { async: false })).toBe("<p>a ~b~ c</p>\n")
+  expect(parser.parse("~/.config/opencode", { async: false })).toBe("<p>~/.config/opencode</p>\n")
+
+  expect(parser.parse("答案 ~~gone~~ 到这里", { async: false })).toBe("<p>答案 <del>gone</del> 到这里</p>\n")
+  expect(parser.parse("答案 ~~~x~~~ 到这里", { async: false })).toBe("<p>答案 ~~~x~~~ 到这里</p>\n")
+})
+
 test("keeps code blocks, math, and large messages on the worker path", () => {
   expect(parseSmallMarkdown("```ts\nconst value = 1\n```")).toBeUndefined()
   expect(parseSmallMarkdown("~~~ts\nconst value = 1\n~~~")).toBeUndefined()
