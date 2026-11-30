@@ -17,6 +17,7 @@ const context = {
   messageID: SessionMessage.ID.make("msg_execute_direct"),
   id: Tool.CallID.make("call_execute_direct"),
   progress: () => Effect.void,
+  tool: { call: () => Effect.die("unused tool.call") },
 }
 
 const allowAll = permissionService({ assert: () => Effect.void })
