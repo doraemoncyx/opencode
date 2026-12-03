@@ -161,9 +161,7 @@ describe("CodeModeInstructions.render", () => {
     expect(instructions).toContain("## Code Mode tools (call only inside `execute`)")
     expect(instructions).toContain("- orders (1 tool)")
     expect(instructions).toContain(`  - ${lookup.signature} // Look up an order by ID`)
-    expect(instructions).not.toContain("The catalog is partial.")
-    expect(instructions).not.toContain("- search({")
-    expect(instructions).not.toContain("tools.search(")
+    expect(instructions).not.toContain("search")
     expect(instructions).toContain(
       "The tools listed below cannot be called directly: they only work as JavaScript inside the `execute` tool. Every other tool you have is a normal tool call: call it directly, never inside `execute`.",
     )

@@ -1,14 +1,13 @@
 import { describe, expect } from "bun:test"
-import { Agent } from "@opencode/core/agent"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { Location } from "@opencode/core/location"
 import { AbsolutePath } from "@opencode/core/schema"
+import { Tool } from "@opencode/core/tool"
+import { Agent } from "@opencode/core/agent"
 import { Session } from "@opencode/core/session"
 import { SessionMessage } from "@opencode/core/session/message"
-import { Tool } from "@opencode/core/tool"
 import { Effect, Schema } from "effect"
 import type { Info } from "@opencode/schema/tool"
-import { failureText } from "./lib/diagnostic.js"
 import { it } from "./lib/effect"
 
 const toolNode = AppNodeBuilder.build(Tool.node, [
@@ -129,50 +128,5 @@ describe("CodeMode", () => {
       expect(direct).toContain('{"anyOf":[{"type":"number"},{"type":"string","enum":["Infinity","-Infinity","NaN"]}]}')
       expect(direct).not.toContain("$ref")
     }).pipe(Effect.scoped, Effect.provide(toolNode)),
-  )
-
-  it.effect("keeps direct tools out of the catalog and names the remedy inside execute", () =>
-    Effect.gen(function* () {
-      const tools = yield* Tool.Service
-      yield* tools.transform((editor) =>
-        editor.add({
-          name: "webfetch",
-          description: "Fetch a URL",
-          input: Schema.Struct({ url: Schema.String }),
-          output: Schema.String,
-          options: { codemode: false },
-          execute: ({ url }) => Effect.succeed({ output: url }),
-        }),
-      )
-
-      const snapshot = yield* tools.snapshot()
-      expect(snapshot.definitions.map((tool) => tool.name)).toEqual(["webfetch", "execute"])
-      expect(snapshot.codeModeCatalog).toStrictEqual({ tools: [] })
-
-      const result = yield* snapshot.execute({
-        sessionID: Session.ID.make("ses_codemode"),
-        agent: Agent.ID.make("build"),
-        messageID: SessionMessage.ID.make("msg_codemode"),
-        call: {
-          type: "tool-call",
-          id: "call_execute",
-          name: "execute",
-          input: { code: "return await tools.webfetch({ url: 'https://example.com' })" },
-        },
-      })
-
-      expect(failureText(result.content)).toBe(
-        ["Unknown tool 'webfetch'.", "`webfetch` is not a Code Mode tool. Call it directly, outside `execute`."].join(
-          "\n",
-        ),
-      )
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        AppNodeBuilder.build(Tool.node, [
-          Location.node.replace(Location.boundNode({ directory: AbsolutePath.make("/project") })),
-        ]),
-      ),
-    ),
   )
 })

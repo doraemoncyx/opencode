@@ -67,10 +67,6 @@ Producer capture remains local to producers. Shell stores combined process outpu
 - `patch.ts` follows that rule as edits inside upstream's own statements, never as a rewritten branch: it keeps a per-target `encoding` on `Prepared` (carried into the write as `encodeText(change.content, change.encoding)` in place of `new TextEncoder().encode(...)`) and refuses a GB18030 result that cannot represent the new text. Upstream restructured the delete/move bookkeeping around these calls; keep the fork's part as the argument of the call upstream writes, so its hunks still apply. Its `add` branch carries `encoding: "utf-8"` as an added line below upstream's `after: Bom.split(hunk.contents).text`.
 - `read-filesystem.ts` owns both decode sites: a whole-file read decodes through `decodeBytes(bytes, fileEncoding(bytes))` in place of upstream's `new TextDecoder().decode(...)`, and the paged read keeps upstream's `let text = decoder.decode(data)` and re-decodes GB18030 on one line below it. Line starts follow a newline, a character boundary in both encodings, so the per-line detection never splits a character.
 
-## Tool hints
-
-`src/tool.ts` keeps the fork's renamed-tool and wrong-input hints as helpers near the bottom. Upstream owns `snapshot` and the Code Mode catalog; keep its filtering and caching verbatim, then re-add one `withInputHint` wrapper around the execution paths: the `run` ternary and the direct-tool call both keep upstream's arguments (`reachable` included) and gain the hint as a `.pipe(...)` on the call. `CodeModeTool.Inventory.direct` is populated beside upstream's `definitions` so `codemode/tool.ts` can name the remedy for a direct tool reached through `tools.*`; `formatResult` takes that set as its third argument.
-
 Never restore the old `active`/`catalog` snapshot branch.
 
 ## Shell description
