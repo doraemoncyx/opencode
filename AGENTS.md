@@ -207,7 +207,8 @@ const table = sqliteTable("session", {
 
 ## Checks
 
-- Run `bun run check` from the repository root as the canonical full lint and type-check verification.
+- **Do not run the full `bun run check` for routine changes.** It takes too long on this machine (user's instruction, 2026-12-03), and this overrides the usual "run the repo's single check command" preference: verify scoped instead. Run `bun run typecheck:tsc` in each package you touched, `bun test <the test files the change affects>` from that package directory, and `bun run lint:changed` only when the change touches a GUI package. State in the reply what you actually ran.
+- Run `bun run check` from the repository root only when the user asks for it, or right before a PR whose CI reviewers will run it.
 - During focused iteration, run `bun typecheck` from the affected package directory (for example, `packages/core`). Never run `tsc` directly.
 - Local `typecheck` scripts use `bun check`. CI and package publishing run `typecheck:tsc`, which uses the official TypeScript compiler (`@typescript/native`). When the two disagree, `tsc` is the source of truth; reproduce with `bun run typecheck:tsc` from the package directory.
 - `bun check` aims to match TypeScript 7.1, not the `7.0.2` that `process.versions.typescript` reports (oven-sh/bun#46536). When `bun check` and `tsc` from the pinned `@typescript/native` report different errors, file a minimal, dependency-free repro at https://github.com/oven-sh/bun/issues, with the output of both. `bun check` writes no declaration files, so declaration-emit errors such as TS5088 or TS2883 are expected to appear only in `tsc`; do not report those.
