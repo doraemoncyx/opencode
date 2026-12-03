@@ -73,6 +73,10 @@ Producer capture remains local to producers. Shell stores combined process outpu
 
 Never restore the old `active`/`catalog` snapshot branch.
 
+## Shell description
+
+The PowerShell quoting and output-cap sentences in `shell`'s description come from the user-level plugin `~/.config/opencode/plugins/fork-hints.js`, which appends them through `tool.transform`; `tool/plugin/shell.ts` stays upstream-verbatim. Change the plugin when that text needs to change, and do not add it back to the core description.
+
 ## Model tool policy
 
 `tool/model-policy.ts` (`modelTools`) decides, per model, which tools are hidden and which tools that allow Code Mode stay direct. `Tool.snapshot` in `src/tool.ts` applies it: a tool is inside Code Mode only when Code Mode is enabled, `defaultCodeMode` in `tool/runtime.ts` allows it (`options.codemode !== false`), and the policy doesn't keep it direct. The built-in registrations in `tool/plugin/` decide which tools allow Code Mode.

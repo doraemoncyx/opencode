@@ -630,7 +630,9 @@ function failedCall(calls: ReadonlyArray<ExecuteCall>) {
 // both messages: only the host knows which names belong to its own tool list.
 function failureHints(error: CodeMode.Diagnostic, direct: ReadonlySet<string> | undefined): ReadonlyArray<string> {
   if (error.kind === "UnknownTool") {
-    const name = /^Unknown tool '([^']+)'/.exec(error.message)?.[1]?.split(".")[0]
+    // The message can carry a rendered prefix and source site (`Error: ...` and a `at <program>` line),
+    // so match the name itself rather than anchoring at the start.
+    const name = /Unknown tool '([^']+)'/.exec(error.message)?.[1]?.split(".")[0]
     const match = directTool(name, direct)
     if (match !== undefined) return [`\`${match}\` is not a Code Mode tool. Call it directly, outside \`execute\`.`]
     return error.suggestions ?? []

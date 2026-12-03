@@ -6,6 +6,7 @@ import { Agent } from "@opencode/schema/agent"
 import { Session } from "@opencode/schema/session"
 import { SessionMessage } from "@opencode/schema/session-message"
 import { Effect } from "effect"
+import { failureText } from "./lib/diagnostic.js"
 import { permissionService } from "./lib/permission"
 
 // Fork-only: the guidance an unknown Code Mode tool name produces. Kept out of tool-execute.test.ts so
@@ -38,15 +39,9 @@ test("an unknown tool that the model calls directly elsewhere names the real rem
   )
 
   expect(result.metadata).toEqual({ toolCalls: [], error: true })
-  expect(result.content).toEqual([
-    {
-      type: "text",
-      text: [
-        "Unknown tool 'webfetch'.",
-        "`webfetch` is not a Code Mode tool. Call it directly, outside `execute`.",
-      ].join("\n"),
-    },
-  ])
+  expect(failureText(result.content)).toBe(
+    ["Unknown tool 'webfetch'.", "`webfetch` is not a Code Mode tool. Call it directly, outside `execute`."].join("\n"),
+  )
 })
 
 test("an unknown tool outside the direct list keeps the search hint", async () => {
@@ -54,12 +49,9 @@ test("an unknown tool outside the direct list keeps the search hint", async () =
     createCodeModeWithDirect(new Set(["webfetch"])).execute({ code: "return await tools.missing({})" }, context),
   )
 
-  expect(result.content).toEqual([
-    {
-      type: "text",
-      text: ["Unknown tool 'missing'.", "Use search to find available tools."].join("\n"),
-    },
-  ])
+  expect(failureText(result.content)).toBe(
+    ["Unknown tool 'missing'.", "Use search to find available tools."].join("\n"),
+  )
 })
 
 test("an unknown child path resolves against its first segment", async () => {
@@ -67,15 +59,11 @@ test("an unknown child path resolves against its first segment", async () => {
     createCodeModeWithDirect(new Set(["webfetch"])).execute({ code: "return await tools.webfetch.extra({})" }, context),
   )
 
-  expect(result.content).toEqual([
-    {
-      type: "text",
-      text: [
-        "Unknown tool 'webfetch.extra'.",
-        "`webfetch` is not a Code Mode tool. Call it directly, outside `execute`.",
-      ].join("\n"),
-    },
-  ])
+  expect(failureText(result.content)).toBe(
+    ["Unknown tool 'webfetch.extra'.", "`webfetch` is not a Code Mode tool. Call it directly, outside `execute`."].join(
+      "\n",
+    ),
+  )
 })
 
 // The Code Mode runtime already honors `tools.search(...)` for the bare `search` global, and emits
@@ -91,15 +79,12 @@ test("a direct tool called as a global names the direct call and the sandbox alt
   )
 
   expect(result.metadata).toEqual({ toolCalls: [], error: true })
-  expect(result.content).toEqual([
-    {
-      type: "text",
-      text: [
-        "ReferenceError: Unknown identifier 'webfetch'. (line 1, col 14)",
-        "`webfetch` is not available inside `execute`. Use `fetch(url, init)` there, or call the tool directly.",
-      ].join("\n"),
-    },
-  ])
+  expect(failureText(result.content)).toBe(
+    [
+      "ReferenceError: Unknown identifier 'webfetch'.",
+      "`webfetch` is not available inside `execute`. Use `fetch(url, init)` there, or call the tool directly.",
+    ].join("\n"),
+  )
 })
 
 test("another direct tool called as a global points back at the direct call", async () => {
@@ -110,15 +95,12 @@ test("another direct tool called as a global points back at the direct call", as
     ),
   )
 
-  expect(result.content).toEqual([
-    {
-      type: "text",
-      text: [
-        "ReferenceError: Unknown identifier 'read'. (line 1, col 8)",
-        "`read` is not available inside `execute`. Call it directly, outside `execute`.",
-      ].join("\n"),
-    },
-  ])
+  expect(failureText(result.content)).toBe(
+    [
+      "ReferenceError: Unknown identifier 'read'.",
+      "`read` is not available inside `execute`. Call it directly, outside `execute`.",
+    ].join("\n"),
+  )
 })
 
 test("a host global the sandbox does not bind names what to use instead", async () => {
@@ -129,15 +111,12 @@ test("a host global the sandbox does not bind names what to use instead", async 
     ),
   )
 
-  expect(result.content).toEqual([
-    {
-      type: "text",
-      text: [
-        "ReferenceError: Unknown identifier 'AbortSignal'. (line 1, col 53)",
-        "`execute` has no timers or `AbortSignal`; `fetch` there already applies its own timeout.",
-      ].join("\n"),
-    },
-  ])
+  expect(failureText(result.content)).toBe(
+    [
+      "ReferenceError: Unknown identifier 'AbortSignal'.",
+      "`execute` has no timers or `AbortSignal`; `fetch` there already applies its own timeout.",
+    ].join("\n"),
+  )
 })
 
 test("an unremarkable unknown identifier keeps the bare reference error", async () => {
@@ -145,7 +124,5 @@ test("an unremarkable unknown identifier keeps the bare reference error", async 
     createCodeModeWithDirect(new Set(["webfetch"])).execute({ code: "return missing__name" }, context),
   )
 
-  expect(result.content).toEqual([
-    { type: "text", text: "ReferenceError: Unknown identifier 'missing__name'. (line 1, col 8)" },
-  ])
+  expect(failureText(result.content)).toBe("ReferenceError: Unknown identifier 'missing__name'.")
 })

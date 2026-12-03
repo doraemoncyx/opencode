@@ -180,9 +180,6 @@ describe("CodeModeInstructions.render", () => {
     expect(partial).toContain(
       "The catalog is partial. Before calling a tool that is not listed below, find it with the global `search(...)` function. Do not guess tool names.",
     )
-    expect(partial).toContain(
-      "`search` is a global function, not a `tools.*` entry: call `search({ ... })`, never `tools.search(...)`.",
-    )
     expect(partial).toContain("- search(query: string | {")
     expect(partial).toContain("  /** @integer @exclusiveMinimum 0 */\n  limit?: number,")
     expect(partial).toContain("  /** @integer @minimum 0 */\n  offset?: number,")

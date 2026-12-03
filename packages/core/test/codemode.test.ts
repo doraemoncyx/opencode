@@ -8,6 +8,7 @@ import { SessionMessage } from "@opencode/core/session/message"
 import { Tool } from "@opencode/core/tool"
 import { Effect, Schema } from "effect"
 import type { Info } from "@opencode/schema/tool"
+import { failureText } from "./lib/diagnostic.js"
 import { it } from "./lib/effect"
 
 const toolNode = AppNodeBuilder.build(Tool.node, [
@@ -160,15 +161,11 @@ describe("CodeMode", () => {
         },
       })
 
-      expect(result.content).toEqual([
-        {
-          type: "text",
-          text: [
-            "Unknown tool 'webfetch'.",
-            "`webfetch` is not a Code Mode tool. Call it directly, outside `execute`.",
-          ].join("\n"),
-        },
-      ])
+      expect(failureText(result.content)).toBe(
+        ["Unknown tool 'webfetch'.", "`webfetch` is not a Code Mode tool. Call it directly, outside `execute`."].join(
+          "\n",
+        ),
+      )
     }).pipe(
       Effect.scoped,
       Effect.provide(

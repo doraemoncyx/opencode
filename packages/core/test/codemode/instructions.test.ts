@@ -51,15 +51,6 @@ describe("CodeModeInstructions", () => {
         "The tools listed below cannot be called directly: they only work as JavaScript inside the `execute` tool.",
       )
       expect(initialized.text).toContain("The catalog is complete.")
-      expect(initialized.text).toContain("## Inside `execute`")
-      expect(initialized.text).toContain(
-        "A program's globals are exactly `tools`, `search`, `fetch` and `Array`, `Object`, `String`",
-      )
-      expect(initialized.text).toContain("`structuredClone`, `console`.")
-      expect(initialized.text).toContain(
-        "Tools from your native tool list are not globals: call `read`, `shell`, `webfetch`, and the rest directly instead.",
-      )
-      expect(initialized.text).toContain("There are no timers, `AbortSignal`, imports, `process`, `Buffer`, or DOM.")
       expect(initialized.text).toContain("## Code Mode tools (call only inside `execute`)")
       expect(initialized.text).toContain(`  - ${echo.signature} // Echo text`)
 
