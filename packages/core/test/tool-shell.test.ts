@@ -1404,9 +1404,14 @@ describe("ShellTool", () => {
                 0xd6, 0xd0, 0xce, 0xc4, 0x0a, 0x75, 0x74, 0x66, 0x38, 0x20, 0xe4, 0xb8, 0xad, 0xe6, 0x96, 0x87, 0x0a,
               ])
 
+              // A page covers `limit` bytes and stops on a character boundary: the first 5 bytes are the
+              // whole GBK line, and the UTF-8 line follows on the next page.
               const page = yield* shell.output(info.id, { cursor: 0, limit: 5 })
-              expect(page.output).toBe("中文\nutf8")
-              expect(page.cursor).toBe(9)
+              expect(page.output).toBe("中文\n")
+              expect(page.cursor).toBe(5)
+              const next = yield* shell.output(info.id, { cursor: page.cursor })
+              expect(next.output).toBe("utf8 中文\n")
+              expect(next.cursor).toBe(17)
             }),
           )
         },

@@ -41,18 +41,29 @@ export const decodeWindow = (bytes: Uint8Array, start: number) =>
   decodeShellOutput(bytes.subarray(boundaryAfter(bytes, start))).text
 
 /**
- * One page of captured output, starting at `start` and covering at most `limit` bytes of a `size`-byte
- * file. The already-delivered prefix is dropped after decoding, and a few bytes past the page end
- * complete any character straddling it; the reported cursor never moves backwards. A running command
- * holds a character cut off at the current end for the next page; an ended one decodes it now, since no
- * later page will complete it.
+ * One page of captured output, starting at `start` and covering about `limit` bytes of a `size`-byte file.
+ * The already-delivered prefix is dropped after decoding, and a character straddling an edge is left whole:
+ * a page never splits one, so the reported cursor lands on a character boundary and the next page rereads
+ * what this one left out. When the page would otherwise be empty because one character outgrows `limit`,
+ * that character is completed instead, so a caller always makes progress. A running command holds a
+ * character cut off at the current end; an ended one decodes it now, since no later page will complete it.
  */
 export const outputPage = (read: ReadRange, start: number, size: number, limit: number, running: boolean) =>
   Effect.gen(function* () {
     if (limit <= 0) return { output: "", cursor: start }
     const from = yield* boundaryBefore(read, start)
     const bytes = yield* read(from, Math.min(size, start + limit + 4) - from)
-    const finalized = !running && from + bytes.length >= size
-    const decoded = decodeShellOutput(bytes, start - from, finalized)
-    return { output: decoded.text, cursor: Math.max(start, from + decoded.consumed) }
+    const skip = start - from
+    const decode = (end: number) => {
+      const cut = Math.min(end, bytes.length)
+      return decodeShellOutput(bytes.subarray(0, cut), skip, !running && from + cut === size)
+    }
+    const page = decode(skip + limit)
+    if (page.consumed > skip) return { output: page.text, cursor: Math.max(start, from + page.consumed) }
+    // One character outgrew the page: complete it rather than return nothing and stall the cursor.
+    for (let extra = 1; extra <= 4; extra++) {
+      const widened = decode(skip + limit + extra)
+      if (widened.consumed > skip) return { output: widened.text, cursor: Math.max(start, from + widened.consumed) }
+    }
+    return { output: page.text, cursor: Math.max(start, from + page.consumed) }
   })
