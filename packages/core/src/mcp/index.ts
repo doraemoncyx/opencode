@@ -10,7 +10,6 @@ import { isDeepStrictEqual } from "node:util"
 import {
   Clock,
   Context,
-  Duration,
   Effect,
   Exit,
   Fiber,
@@ -143,18 +142,6 @@ type ServerEntry = {
   readonly connection: McpConnection.Connection
   // The connection's tool list tagged for this server, rebuilt only when the connection lists again.
   tagged?: { readonly source: ReadonlyArray<McpClient.Tool>; readonly tools: ReadonlyArray<Tool> }
-  /**
-   * True after an idle release: the process is gone but the catalogues stay registered, so the next
-   * live use reconnects instead of the whole Location rebooting.
-   */
-  idle?: boolean
-  /** Wall-clock millis of the last live interaction, used by the idle reaper. */
-  lastUsed?: number
-  /**
-   * True when the connection is shared through `McpPool`. Its process belongs to the pool, which closes it
-   * once the last Location lets go, so the idle reaper never releases it.
-   */
-  pooled?: boolean
   // Set when a remote server is registered as an OAuth integration; the credential lives in the global store.
   integrationID?: Integration.ID
   registration?: State.Registration
@@ -453,17 +440,6 @@ export const Options = Schema.Struct({
 export type Options = typeof Options.Type
 
 /**
- * Layer options add runtime tuning deliberately kept out of the wire/config contract: it only shapes how
- * long a connected server process is retained, never what the server exposes to the model.
- */
-export interface LayerOptions extends Options {
-  /** Release a connected server's process after this long without a live interaction. Defaults to 3 hours. */
-  readonly idleTimeout?: Duration.Input
-  /** How often the idle reaper checks for releasable servers. Defaults to 1 minute. */
-  readonly idleSweepInterval?: Duration.Input
-}
-
-/**
  * Follows an event type through the server's events `open` gives, as `Mcp.follow` does. `open` fails with
  * EventsUnavailableError when following can't go on, and with another error to retry later.
  */
@@ -529,7 +505,7 @@ export const followEvents = (
     }),
   )
 
-export const layer = (options?: LayerOptions) =>
+export const layer = (options?: Options) =>
   Layer.effect(
     Service,
     Effect.gen(function* () {
@@ -544,9 +520,6 @@ export const layer = (options?: LayerOptions) =>
       const pool = yield* McpPool.Service
       const root = yield* Effect.scope
       const fork = yield* FiberSet.makeRuntime<never, void, never>()
-      const clock = yield* Clock.Clock
-      const idleTimeout = Duration.toMillis(options?.idleTimeout ?? "3 hours")
-      const idleSweepInterval = options?.idleSweepInterval ?? "1 minute"
       // Server scopes close in parallel on shutdown, so one slow server's stop grace does not delay
       // the rest past a service restart's kill deadline and leave them orphaned.
       const servers = yield* Scope.fork(root, "parallel")
@@ -715,8 +688,7 @@ export const layer = (options?: LayerOptions) =>
       const connected = Effect.fnUntraced(function* (name: ServerName) {
         const entry = yield* requireServer(name)
         yield* entry.startup.await
-        // Fork: a server the idle reaper released reconnects under the lock before the caller uses it.
-        return { entry, client: yield* liveClient(name, entry) }
+        return { entry, client: entry.connection.client }
       })
 
       // The credential one start connects with: the integration's latest, or none. Read it once per start and
@@ -842,13 +814,10 @@ export const layer = (options?: LayerOptions) =>
                 _tag: "Connecting",
                 attempt: { _tag: "Starting", started: yield* Clock.currentTimeMillis, settled: Latch.makeUnsafe() },
               })
-              // Any start, from any path, ends the released state the idle reaper set.
-              entry.idle = false
               yield* bus.publish(McpEvent.StatusChanged, { server: name })
             }),
             connected: Effect.gen(function* () {
               advance(entry, { _tag: "Settled" })
-              entry.lastUsed = yield* Clock.currentTimeMillis
               yield* Effect.logInfo("mcp connected", { server: name, tools: entry.connection.tools?.length })
               // Announce every list a consumer may read, since each reads them only on these events. A
               // connection another Location already holds has loaded its prompts, and no later change
@@ -870,7 +839,6 @@ export const layer = (options?: LayerOptions) =>
             closed: (failure) =>
               Effect.gen(function* () {
                 advance(entry, { _tag: "Failed", failure })
-                entry.idle = false
                 yield* entry.connection.stop
                 yield* bus.publish(McpEvent.StatusChanged, { server: name })
               }),
@@ -909,7 +877,6 @@ export const layer = (options?: LayerOptions) =>
           target,
           phase: { _tag: "Starting", started, settled: Latch.makeUnsafe() },
           startup: Latch.makeUnsafe(),
-          pooled,
           connection: Result.isFailure(target)
             ? McpConnection.invalid(base.events, target.failure)
             : connection({
@@ -966,44 +933,8 @@ export const layer = (options?: LayerOptions) =>
 
       const disposeServer = Effect.fnUntraced(function* (entry: ServerEntry) {
         advance(entry, { _tag: "Settled" })
-        entry.idle = false
         yield* entry.connection.stop
         if (entry.registration) yield* entry.registration.dispose
-      })
-
-      // Idle reclaim: close the server process but keep the catalogues it listed, so the tool registry
-      // and context assembly stay stable and the next live use reconnects in place.
-      const releaseServer = Effect.fnUntraced(function* (name: ServerName, entry: ServerEntry) {
-        // A pooled connection's process is owned by `McpPool`: it closes when the last Location lets go of it
-        // and is shared with the others meanwhile, so releasing it here would stop a server another Location
-        // is still using.
-        if (entry.pooled) return
-        if (!entry.connection.client) return
-        entry.idle = true
-        yield* entry.connection.release
-        yield* Effect.logInfo("mcp server released after idle", { server: name })
-      })
-
-      // Reconnect a released server on demand. Callers must hold the server lock: this starts a process.
-      const restartReleased = Effect.fnUntraced(function* (entry: ServerEntry) {
-        if (entry.connection.client) return entry.connection.client
-        if (!entry.idle) return undefined
-        yield* entry.connection.start
-        return entry.connection.client
-      })
-
-      // The live client for one server, recording the interaction so the idle reaper leaves it alone. A
-      // live client is used as-is: taking the lock here would race a background reconnect and could hand
-      // back a client the reaper is about to close. Only a released or absent client restarts, and that
-      // path starts a process, so it must hold the lock.
-      const liveClient = Effect.fnUntraced(function* (name: ServerName, entry: ServerEntry) {
-        if (entry.connection.client) {
-          entry.lastUsed = yield* Clock.currentTimeMillis
-          return entry.connection.client
-        }
-        const client = yield* restartReleased(entry).pipe(locks.withLock(name))
-        if (client) entry.lastUsed = yield* Clock.currentTimeMillis
-        return client
       })
 
       const replaceServer = Effect.fnUntraced(function* (name: ServerName, serverConfig: Mcp.ServerConfig) {
@@ -1226,24 +1157,6 @@ export const layer = (options?: LayerOptions) =>
         notify: () => State.reconcile(root, fork, () => reconcileLock.withPermit(reconcile())),
       })
 
-      // Reclaim processes for servers that have gone idle, independent of Location activity: a Location
-      // stays hot while a client keeps referencing it, so eviction cannot bound the process count.
-      yield* Effect.gen(function* () {
-        yield* Effect.sleep(idleSweepInterval)
-        for (const [name, entry] of entries) {
-          // A pooled server is shared, so it is never released by this Location.
-          if (entry.pooled || !entry.connection.client) continue
-          const now = clock.currentTimeMillisUnsafe()
-          if (now - (entry.lastUsed ?? now) < idleTimeout) continue
-          yield* Effect.suspend(() => {
-            // Re-check under the lock: a live call may have reconnected or touched the server since the scan.
-            const current = clock.currentTimeMillisUnsafe()
-            if (!entry.connection.client || current - (entry.lastUsed ?? current) < idleTimeout) return Effect.void
-            return releaseServer(name, entry)
-          }).pipe(locks.withLock(name))
-        }
-      }).pipe(Effect.forever, Effect.forkScoped)
-
       return Service.of({
         transform: state.transform,
         reload: state.reload,
@@ -1279,7 +1192,6 @@ export const layer = (options?: LayerOptions) =>
           yield* transition(
             Effect.gen(function* () {
               const entry = yield* requireServer(name)
-              entry.idle = false
               yield* entry.connection.stop
               advance(entry, { _tag: "Disabled" })
               yield* bus.publish(McpEvent.StatusChanged, { server: name })
@@ -1349,7 +1261,7 @@ export const layer = (options?: LayerOptions) =>
         instructions: Effect.fn("MCP.instructions")(function* () {
           return Array.from(entries)
             .flatMap(([server, entry]) => {
-              const instructions = entry.connection.instructions
+              const instructions = entry.connection.client?.instructions
               // A server that offers skills says what it needs to in them. Dynamic skills aren't registered.
               if (!instructions || entry.connection.skills?.some((skill) => skill.resources !== "dynamic")) return []
               return [{ server, instructions }]
@@ -1375,18 +1287,12 @@ export const layer = (options?: LayerOptions) =>
           const catalogs = yield* Effect.forEach(
             Array.from(entries),
             ([name, entry]) =>
-              Effect.gen(function* () {
-                // Serve the cached catalog for a released server: listing resources is a client-facing
-                // read and must not reconnect. Only a live client refreshes the cache.
-                const client = entry.connection.client
-                const cached = entry.connection.catalogCache
-                if (!client) return cached ? toCatalog(name, cached) : empty
-                entry.lastUsed = yield* Clock.currentTimeMillis
-                return yield* entry.connection.catalog(client).pipe(
-                  Effect.map((catalog) => toCatalog(name, catalog)),
-                  Effect.orElseSucceed(() => empty),
-                )
-              }),
+              entry.connection.client
+                ? entry.connection.catalog(entry.connection.client).pipe(
+                    Effect.map((catalog) => toCatalog(name, catalog)),
+                    Effect.orElseSucceed(() => empty),
+                  )
+                : Effect.succeed(empty),
             { concurrency: "unbounded" },
           )
           return mergeCatalogs(catalogs)
@@ -1497,7 +1403,7 @@ function mergeCatalogs(catalogs: ReadonlyArray<ResourceCatalog>) {
   })
 }
 
-export function configured(options?: LayerOptions) {
+export function configured(options?: Options) {
   return makeLocationNode({
     service: Service,
     layer: layer(options),

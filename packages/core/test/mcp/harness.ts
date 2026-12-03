@@ -163,8 +163,6 @@ export interface Open extends Configuration {
   readonly integration?: Layer.Layer<Integration.Service>
   /** Where local servers run; the host by default. */
   readonly environment?: Layer.Layer<Environment.Service>
-  /** The MCP node to build instead of the default one, for layer options such as the idle timeout. */
-  readonly mcp?: ReturnType<typeof Mcp.configured>
 }
 
 /**
@@ -215,7 +213,6 @@ export const world = Effect.gen(function* () {
           Config.node.replace(Layer.succeed(Config.Service, Context.get(config, Config.Service))),
           Flag.node.replace(Flag.testLayer([], { overrides: input.flags ?? "mcp_skills" })),
           Location.node.replace(Layer.succeed(Location.Service, Location.Service.of(location({ directory })))),
-          ...(input.mcp ? [Mcp.node.replace(input.mcp)] : []),
           Environment.node.replace(input.environment ?? hostEnvironmentLayer),
           Integration.node.replace(input.integration ?? integration()),
         ],

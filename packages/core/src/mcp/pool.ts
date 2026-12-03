@@ -402,12 +402,6 @@ export const layer = Layer.effect(
         get skills() {
           return live()?.skills
         },
-        get instructions() {
-          return live()?.instructions
-        },
-        get catalogCache() {
-          return live()?.catalogCache
-        },
         start: Effect.gen(function* () {
           if (
             input.spec.target.type === "local" &&
@@ -447,8 +441,6 @@ export const layer = Layer.effect(
           yield* clear
           for (const kind of McpConnection.KINDS) yield* input.events.changed(kind)
         }),
-        // Fork: a shared claim's process is the pool's, so only a Location's own connection can be released.
-        release: Effect.suspend(() => (mode._tag === "Private" ? mode.connection.release : Effect.void)),
         recovering: (client, request) => {
           if (mode._tag === "Shared") {
             const released = mode.released

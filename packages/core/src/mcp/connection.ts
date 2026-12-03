@@ -106,18 +106,9 @@ export interface Connection {
   readonly prompts: ReadonlyArray<McpClient.Prompt> | undefined
   /** The server's skill entries as listed, when it offers MCP Skills. Each refresh replaces the array. */
   readonly skills: ReadonlyArray<McpClient.Skill> | undefined
-  /** The last initialize instructions, retained across a release so context assembly stays stable. */
-  readonly instructions: string | undefined
-  /** The last listed resource catalog, retained across a release so listing never starts a process. */
-  readonly catalogCache: Catalog | undefined
   /** Connects and lists tools; a failure is reported through `failed`. */
   readonly start: Effect.Effect<void>
   readonly stop: Effect.Effect<void>
-  /**
-   * Closes the server process but keeps what it listed, so a later `start` reconnects in place and
-   * reads keep reporting the last known tools, prompts, instructions and catalog.
-   */
-  readonly release: Effect.Effect<void>
   /**
    * Runs a request against `client` and, if that request observed a session expiry, reconnects and
    * runs it once more against the replacement. Any other failure passes through.
@@ -152,10 +143,6 @@ export const invalid = (events: Events, error: McpError.InvalidConfigError): Con
   tools: undefined,
   prompts: undefined,
   skills: undefined,
-  // Fork: a config that never parsed holds no process, so nothing is retained and a release does nothing.
-  instructions: undefined,
-  catalogCache: undefined,
-  release: Effect.void,
   start: events.connecting.pipe(
     Effect.andThen(events.failed({ status: "failed", error: error.message }, false)),
     Effect.ensuring(events.settled),
@@ -182,15 +169,6 @@ export function make(input: Input): Connection {
     const live = current()
     if (live?.client === client) state = { ...live, ...catalogs }
   }
-  // Fork: what a release keeps. The process is gone, so `current()` reports nothing, yet the last listed
-  // catalogues and instructions stay readable until the next start or a `stop`.
-  const retained: {
-    tools?: ReadonlyArray<McpClient.Tool>
-    prompts?: ReadonlyArray<McpClient.Prompt>
-    skills?: ReadonlyArray<McpClient.Skill>
-    instructions?: string
-    catalog?: Catalog
-  } = {}
 
   // Runs a connection callback under the lock, dropping it if the connection is no longer the live
   // client, so late SDK callbacks cannot commit obsolete state.
@@ -363,28 +341,10 @@ export function make(input: Input): Connection {
 
   const stop = Effect.gen(function* () {
     const scope = current()?.scope
-    // Fork: a stop drops the retained catalogues too; only `release` keeps them.
-    retained.tools = undefined
-    retained.prompts = undefined
-    retained.skills = undefined
-    retained.instructions = undefined
-    retained.catalog = undefined
     if (!scope) return
     state = { _tag: "Idle" }
     yield* Scope.close(scope, Exit.void)
     for (const kind of KINDS) yield* input.events.changed(kind)
-  })
-
-  // Keeps everything `stop` clears except the live process, so reads of the catalogs stay stable.
-  const release = Effect.gen(function* () {
-    const live = current()
-    if (!live) return
-    retained.tools = live.tools
-    retained.prompts = live.prompts
-    retained.skills = live.skills
-    retained.instructions = live.client.instructions
-    state = { _tag: "Idle" }
-    yield* Scope.close(live.scope, Exit.void)
   })
 
   return {
@@ -392,28 +352,17 @@ export function make(input: Input): Connection {
       return current()?.client
     },
     get tools() {
-      return current()?.tools ?? retained.tools
+      return current()?.tools
     },
     get prompts() {
-      return current()?.prompts ?? retained.prompts
+      return current()?.prompts
     },
     get skills() {
-      return current()?.skills ?? retained.skills
-    },
-    get instructions() {
-      return current()?.client?.instructions ?? retained.instructions
-    },
-    get catalogCache() {
-      return retained.catalog
+      return current()?.skills
     },
     start,
     stop,
-    release,
     recovering,
-    catalog: (client) =>
-      recovering(client, readCatalog).pipe(
-        // Do not let a listing that raced a release or replacement overwrite the retained cache.
-        Effect.tap((catalog) => Effect.sync(() => current()?.client === client && (retained.catalog = catalog))),
-      ),
+    catalog: (client) => recovering(client, readCatalog),
   }
 }
